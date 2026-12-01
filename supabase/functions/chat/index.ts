@@ -32,7 +32,19 @@ const UPSTREAM_TIMEOUT_MS = 20_000;
 const GATEWAY_URL = Deno.env.get("AI_GATEWAY_URL") ??
   "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 // Google retired gemini-2.5-flash for new API keys; 3.8-flash is the current free-tier flash model.
-const CHAT_MODEL = Deno.env.get("AI_CHAT_MODEL") ?? "gemini-3.8-flash";
+const PRIMARY_MODEL = Deno.env.get("AI_CHAT_MODEL") ?? "gemini-3.8-flash";
+
+// Resolve the model chain per request (not at module load) so secret edits
+// take effect immediately. AI_CHAT_MODEL_FALLBACKS is an optional
+// comma-separated list of models tried in order when the primary answers
+// 404/429/503 — e.g. "gemini-3.8-flash-lite,gemini-2.0-flash".
+const getModelChain = (): string[] => [
+  PRIMARY_MODEL,
+  ...(Deno.env.get("AI_CHAT_MODEL_FALLBACKS") ?? "")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean),
+];
 
 // Strip characters that would let event data break out of the prompt structure.
 const oneLine = (value: unknown, max = 160): string =>
@@ -154,38 +166,68 @@ serve(async (req) => {
 
     const eventsContext = await getEventsContext();
 
-    const response = await fetch(GATEWAY_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${GATEWAY_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-      body: JSON.stringify({
-        model: CHAT_MODEL,
-        max_tokens: 1024,
-        messages: [
-          { role: "system", content: buildSystemPrompt(eventsContext) },
-          ...messages,
-        ],
-        stream: true,
-      }),
-    });
+    // Try the primary model, then any configured fallbacks — only on
+    // statuses that usually mean "this model can't serve you right now"
+    // (404 retired/unknown, 429 rate-limited, 503 overloaded).
+    let response: Response | null = null;
+    let lastStatus = 0;
+    for (const model of getModelChain()) {
+      const res = await fetch(GATEWAY_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${GATEWAY_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        body: JSON.stringify({
+          model,
+          max_tokens: 1024,
+          messages: [
+            { role: "system", content: buildSystemPrompt(eventsContext) },
+            ...messages,
+          ],
+          stream: true,
+        }),
+      });
 
-    if (!response.ok) {
-      if (response.status === 429) {
-        return new Response(JSON.stringify({ error: "Too many requests. Please try again shortly." }), {
-          status: 429,
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
+      if (res.ok) {
+        response = res;
+        break;
       }
-      if (response.status === 402) {
+
+      lastStatus = res.status;
+      const errBody = await res.text().catch(() => "");
+      console.error(`chat: AI gateway error ${res.status} for model ${model}:`, errBody.slice(0, 500));
+
+      if (res.status === 402) {
         return new Response(JSON.stringify({ error: "Service temporarily unavailable." }), {
           status: 402,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-      console.error("chat: AI gateway error", response.status, await response.text().catch(() => ""));
+      if (![404, 429, 503].includes(res.status)) {
+        // Not a model-availability problem — don't burn fallbacks.
+        return new Response(JSON.stringify({ error: "The AI assistant ran into a problem. Please try again." }), {
+          status: 502,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      // else: fall through to the next model in the chain
+    }
+
+    if (!response) {
+      if (lastStatus === 429) {
+        return new Response(JSON.stringify({ error: "Too many requests. Please try again shortly." }), {
+          status: 429,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (lastStatus === 503) {
+        return new Response(JSON.stringify({ error: "The AI model is experiencing high demand right now. Please try again in a moment." }), {
+          status: 503,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       return new Response(JSON.stringify({ error: "The AI assistant ran into a problem. Please try again." }), {
         status: 502,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
