@@ -11,7 +11,7 @@ const CHAT_URL = `${import.meta.env.VITE_SUPABASE_URL}/functions/v1/chat`;
 export const AiChat = () => {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<Msg[]>([
-    { role: "assistant", content: "Hi! 👋 I'm **EventSparks AI**. Ask me anything about African blockchain & tech events!" },
+    { role: "assistant", content: "Hi! 👋 I'm **EventSparks AI**. Ask me about upcoming events — try *\"What's happening in Lagos?\"* or *\"Any AI hackathons soon?\"*" },
   ]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -30,20 +30,35 @@ export const AiChat = () => {
     setIsLoading(true);
 
     let assistantSoFar = "";
-    const allMessages = [...messages, userMsg];
+    const allMessages = [...messages, userMsg].slice(-12);
 
     try {
       const resp = await fetch(CHAT_URL, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_SERVICE_ROLE_KEY}`,
+          Authorization: `Bearer ${import.meta.env.VITE_SUPABASE_ANON_KEY}`,
         },
         body: JSON.stringify({ messages: allMessages.map((m) => ({ role: m.role, content: m.content })) }),
       });
 
       if (!resp.ok || !resp.body) {
-        throw new Error("Failed to connect");
+        let serverMessage = `Request failed (HTTP ${resp.status})`;
+        if (resp.status === 404) {
+          serverMessage = "Chat service not found (HTTP 404) — the `chat` edge function has not been deployed to your Supabase project yet.";
+        } else if (resp.status === 401 || resp.status === 403) {
+          serverMessage = `Not authorized (HTTP ${resp.status}) — check VITE_SUPABASE_ANON_KEY in .env matches your project's anon key.`;
+        } else if (resp.status === 429) {
+          serverMessage = "The AI is rate-limited right now (HTTP 429) — wait a minute and try again.";
+        } else {
+          try {
+            const errBody = await resp.json();
+            if (errBody?.error) serverMessage = String(errBody.error);
+          } catch {
+            // keep the status-based message
+          }
+        }
+        throw new Error(serverMessage);
       }
 
       const reader = resp.body.getReader();
@@ -83,8 +98,15 @@ export const AiChat = () => {
           }
         }
       }
-    } catch {
-      setMessages((prev) => [...prev, { role: "assistant", content: "Sorry, I couldn't connect right now. Please try again!" }]);
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : "";
+      let content: string;
+      if (/failed to fetch|networkerror|load failed/i.test(raw)) {
+        content = `Sorry, I couldn't reach the chat service. Most likely causes: VITE_SUPABASE_URL in .env is wrong or still set to a placeholder (the bundle talks to that host), or the \`chat\` edge function hasn't been deployed yet. Check .env, run \`npm run build\`, then reload.`;
+      } else {
+        content = `Sorry, the chatbot failed: ${raw || "unknown error"}`;
+      }
+      setMessages((prev) => [...prev, { role: "assistant", content }]);
     } finally {
       setIsLoading(false);
     }

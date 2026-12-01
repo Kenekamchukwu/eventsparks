@@ -10,7 +10,7 @@ import { CreateEventDialog, type EventFormData } from "@/components/CreateEventD
 import { EventCard } from "@/components/EventCard";
 import { toast } from "sonner";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { LogOut, Trash2, Pencil, Users, Mail } from "lucide-react";
+import { LogOut, Trash2, Pencil, Users, Mail, Download } from "lucide-react";
 import { AdminAnalytics } from "@/components/AdminAnalytics";
 import logo from "@/assets/eventsparks-logo.png";
 import {
@@ -57,6 +57,24 @@ const fetchSubscribers = async () => {
     .order("subscribed_at", { ascending: false });
   if (error) throw error;
   return data as { email: string; subscribed_at: string }[];
+};
+
+const downloadSubscribersCsv = (subs: { email: string; subscribed_at: string }[]) => {
+  const escapeCsv = (value: string) => `"${String(value).replace(/"/g, '""')}"`;
+  const rows = [
+    ["email", "subscribed_at"],
+    ...subs.map((s) => [s.email, s.subscribed_at]),
+  ];
+  const csv = rows.map((r) => r.map(escapeCsv).join(",")).join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `eventsparks-subscribers-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
 };
 
 const Admin = () => {
@@ -150,14 +168,17 @@ const Admin = () => {
     onError: () => toast.error("Failed to delete event."),
   });
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginLoading(true);
-    const success = signIn(email, password);
-    if (!success) {
-      toast.error("Invalid credentials");
+    try {
+      const success = await signIn(email.trim(), password);
+      if (!success) {
+        toast.error("Invalid credentials, or this account does not have admin access.");
+      }
+    } finally {
+      setLoginLoading(false);
     }
-    setLoginLoading(false);
   };
 
   if (loading) {
@@ -257,8 +278,20 @@ const Admin = () => {
                 <Mail className="w-5 h-5 text-primary" />
                 Newsletter Subscribers
               </DialogTitle>
-              <DialogDescription>
-                {subscribers.length} total subscriber{subscribers.length !== 1 ? "s" : ""}
+              <DialogDescription className="flex items-center justify-between gap-3">
+                <span>
+                  {subscribers.length} total subscriber{subscribers.length !== 1 ? "s" : ""}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={subscribers.length === 0}
+                  onClick={() => downloadSubscribersCsv(subscribers)}
+                  className="gap-1.5"
+                >
+                  <Download className="w-4 h-4" />
+                  Download CSV
+                </Button>
               </DialogDescription>
             </DialogHeader>
             <ScrollArea className="max-h-[60vh] pr-4">
