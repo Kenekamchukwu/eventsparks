@@ -53,3 +53,10 @@ See `.env.example`. Public (`VITE_`) vars ship to the browser and must never be 
 - `npm run build` — production build
 - `npm run test` — run vitest
 - `npm run lint` — run eslint
+
+## Deploy to cPanel (static hosting)
+
+1. Build locally: `npm run build` (env vars: `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` for `ipyhcnyxqxzqrbmybczz`).
+2. Upload the **contents** of `dist/` to `public_html/` (File Manager or FTP). `public/.htaccess` ships automatically and handles both SPA routing and social-crawler OG previews (crawlers are redirected to the Supabase `og-meta` edge function).
+3. Supabase Dashboard → Authentication → URL Configuration: Site URL `https://www.eventsparks.xyz`, Redirect URLs `https://www.eventsparks.xyz/**`.
+4. To power per-event link previews: deploy the `og-meta` edge function (`supabase functions deploy og-meta`) and set its `SITE_URL` secret to `https://www.eventsparks.xyz`.
