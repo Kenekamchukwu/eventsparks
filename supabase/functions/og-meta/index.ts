@@ -49,7 +49,7 @@ serve(async (req) => {
       });
     }
 
-    const siteUrl = Deno.env.get("SITE_URL") ?? "https://eventsparks.com";
+    const siteUrl = Deno.env.get("SITE_URL") ?? "https://www.eventsparks.xyz";
     const eventUrl = `${siteUrl}/event/${event.id}`;
     const title = escapeHtml(String(event.title ?? "EventSparks"));
     const image = escapeHtml(event.image ?? `${siteUrl}/favicon.png`);

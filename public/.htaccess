@@ -1,0 +1,28 @@
+# EventSparks — Apache (cPanel) static hosting
+# 1) Social/OG crawlers hitting /event/:id get prerendered meta tags from the
+#    Supabase og-meta edge function (title, description, image). Real browsers
+#    skip this and get the React SPA.
+# 2) Everything else falls back to index.html for client-side routing.
+
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+
+  # Send known social crawlers to the OG meta function
+  RewriteCond %{HTTP_USER_AGENT} (facebookexternalhit|Twitterbot|WhatsApp|LinkedInBot|Slackbot|Discordbot|TelegramBot|SkypeUriPreview) [NC]
+  RewriteRule ^event/([A-Za-z0-9-]+)/?$ https://ipyhcnyxqxzqrbmybczz.supabase.co/functions/v1/og-meta?id=$1 [R=302,L]
+
+  # SPA fallback for client-side routes
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ /index.html [L]
+</IfModule>
+
+# Long-cache fingerprinted build assets; never cache index.html
+<IfModule mod_headers.c>
+  <FilesMatch "\.(js|css|woff2?|png|jpg|jpeg|svg|webp|ico)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+  <FilesMatch "^(index\.html|\.htaccess)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
