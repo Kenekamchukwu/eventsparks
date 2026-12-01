@@ -7,7 +7,10 @@
 // real platform instead of generic model knowledge.
 //
 // Secrets / env (Supabase edge runtime):
-//   LOVABLE_API_KEY   (required) — key for the Lovable AI gateway
+//   AI_GATEWAY_API_KEY  (required) — API key; defaults suit the free-tier
+//                       Google Gemini OpenAI-compatible endpoint (get one at
+//                       https://aistudio.google.com/apikey). LOVABLE_API_KEY is
+//                       still accepted as a fallback name for compatibility.
 //   AI_GATEWAY_URL    (optional) — override to use any OpenAI-compatible chat endpoint
 //   AI_CHAT_MODEL     (optional) — override the model id
 //   SUPABASE_URL / SUPABASE_ANON_KEY — injected automatically by the runtime
@@ -27,8 +30,8 @@ const EVENTS_CACHE_TTL_MS = 120_000;
 const UPSTREAM_TIMEOUT_MS = 20_000;
 
 const GATEWAY_URL = Deno.env.get("AI_GATEWAY_URL") ??
-  "https://ai.gateway.lovable.dev/v1/chat/completions";
-const CHAT_MODEL = Deno.env.get("AI_CHAT_MODEL") ?? "google/gemini-3-flash-preview";
+  "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+const CHAT_MODEL = Deno.env.get("AI_CHAT_MODEL") ?? "gemini-2.5-flash";
 
 // Strip characters that would let event data break out of the prompt structure.
 const oneLine = (value: unknown, max = 160): string =>
@@ -139,9 +142,9 @@ serve(async (req) => {
       });
     }
 
-    const LOVABLE_API_KEY = Deno.env.get("LOVABLE_API_KEY");
-    if (!LOVABLE_API_KEY) {
-      console.error("chat: LOVABLE_API_KEY is not configured");
+    const GATEWAY_API_KEY = Deno.env.get("AI_GATEWAY_API_KEY") ?? Deno.env.get("LOVABLE_API_KEY");
+    if (!GATEWAY_API_KEY) {
+      console.error("chat: AI_GATEWAY_API_KEY is not configured");
       return new Response(JSON.stringify({ error: "The AI assistant is not configured yet. Please try again later." }), {
         status: 503,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -153,7 +156,7 @@ serve(async (req) => {
     const response = await fetch(GATEWAY_URL, {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
+        Authorization: `Bearer ${GATEWAY_API_KEY}`,
         "Content-Type": "application/json",
       },
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
