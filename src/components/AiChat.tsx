@@ -43,12 +43,20 @@ export const AiChat = () => {
       });
 
       if (!resp.ok || !resp.body) {
-        let serverMessage = "Failed to connect";
-        try {
-          const errBody = await resp.json();
-          if (errBody?.error) serverMessage = String(errBody.error);
-        } catch {
-          // keep the generic message
+        let serverMessage = `Request failed (HTTP ${resp.status})`;
+        if (resp.status === 404) {
+          serverMessage = "Chat service not found (HTTP 404) — the `chat` edge function has not been deployed to your Supabase project yet.";
+        } else if (resp.status === 401 || resp.status === 403) {
+          serverMessage = `Not authorized (HTTP ${resp.status}) — check VITE_SUPABASE_ANON_KEY in .env matches your project's anon key.`;
+        } else if (resp.status === 429) {
+          serverMessage = "The AI is rate-limited right now (HTTP 429) — wait a minute and try again.";
+        } else {
+          try {
+            const errBody = await resp.json();
+            if (errBody?.error) serverMessage = String(errBody.error);
+          } catch {
+            // keep the status-based message
+          }
         }
         throw new Error(serverMessage);
       }
@@ -91,8 +99,14 @@ export const AiChat = () => {
         }
       }
     } catch (err) {
-      const detail = err instanceof Error && err.message !== "Failed to fetch" ? ` ${err.message}` : "";
-      setMessages((prev) => [...prev, { role: "assistant", content: `Sorry, I couldn't connect right now.${detail}` }]);
+      const raw = err instanceof Error ? err.message : "";
+      let content: string;
+      if (/failed to fetch|networkerror|load failed/i.test(raw)) {
+        content = `Sorry, I couldn't reach the chat service. Most likely causes: VITE_SUPABASE_URL in .env is wrong or still set to a placeholder (the bundle talks to that host), or the \`chat\` edge function hasn't been deployed yet. Check .env, run \`npm run build\`, then reload.`;
+      } else {
+        content = `Sorry, the chatbot failed: ${raw || "unknown error"}`;
+      }
+      setMessages((prev) => [...prev, { role: "assistant", content }]);
     } finally {
       setIsLoading(false);
     }
