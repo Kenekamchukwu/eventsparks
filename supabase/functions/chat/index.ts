@@ -31,7 +31,8 @@ const UPSTREAM_TIMEOUT_MS = 20_000;
 
 const GATEWAY_URL = Deno.env.get("AI_GATEWAY_URL") ??
   "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
-const CHAT_MODEL = Deno.env.get("AI_CHAT_MODEL") ?? "gemini-2.5-flash";
+// Google retired gemini-2.5-flash for new API keys; 3.8-flash is the current free-tier flash model.
+const CHAT_MODEL = Deno.env.get("AI_CHAT_MODEL") ?? "gemini-3.8-flash";
 
 // Strip characters that would let event data break out of the prompt structure.
 const oneLine = (value: unknown, max = 160): string =>
